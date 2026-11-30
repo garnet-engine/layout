@@ -1,0 +1,292 @@
+require "set"
+require "garnet-math/vec"
+require "garnet-math/rect"
+require "./garnet-layout/native"
+
+module Garnet::Layout
+  enum Direction
+    Column
+    ColumnReverse
+    Row
+    RowReverse
+  end
+  enum Align
+    Auto
+    Start
+    Center
+    End
+    Stretch
+  end
+  enum Justify
+    Start
+    Center
+    End
+    SpaceBetween
+    SpaceAround
+    SpaceEvenly
+
+    # The vendored Yoga's `YGJustify` value, whose enum starts with `Auto`.
+    def yoga : Int32
+      case self
+      in .start?         then 1
+      in .center?        then 2
+      in .end?           then 3
+      in .space_between? then 4
+      in .space_around?  then 5
+      in .space_evenly?  then 6
+      end
+    end
+  end
+  # A measured size in layout units.
+  record Size, width : Float32, height : Float32 do
+    # Returns `{width, height}` as a vector.
+    def to_vec2 : Garnet::Math::Vec2
+      Garnet::Math::Vec2.new(width, height)
+    end
+  end
+
+  # A laid-out box: *x*/*y* are the top-left corner (Y down), in layout units.
+  #
+  # Layout keeps this immutable Y-down record rather than `Garnet::Math::Rect`
+  # (whose `top`/`bottom` follow Y-up). `#to_math` converts when needed.
+  record Rect, x : Float32, y : Float32, width : Float32, height : Float32 do
+    # Top-left corner.
+    def position : Garnet::Math::Vec2
+      Garnet::Math::Vec2.new(x, y)
+    end
+
+    # Width and height as a vector.
+    def extent : Garnet::Math::Vec2
+      Garnet::Math::Vec2.new(width, height)
+    end
+
+    # Center point.
+    def center : Garnet::Math::Vec2
+      Garnet::Math::Vec2.new(x + width / 2, y + height / 2)
+    end
+
+    # Reports whether *point* lies inside, including the top and left edges.
+    def contains?(point : Garnet::Math::Vec2) : Bool
+      x <= point.x < x + width && y <= point.y < y + height
+    end
+
+    # Converts to a `Garnet::Math::Rect` with the same fields.
+    def to_math : Garnet::Math::Rect
+      Garnet::Math::Rect.new(x, y, width, height)
+    end
+  end
+  record Constraints, width : Float32?, height : Float32?, width_exact : Bool, height_exact : Bool
+
+  struct Length
+    getter value : Float32
+    getter? percent : Bool
+
+    def initialize(value : Number, @percent = false)
+      @value = value.to_f32
+      raise ArgumentError.new("Layout lengths must be finite and nonnegative") unless @value.finite? && @value >= 0
+    end
+
+    def self.points(value : Number) : self
+      new(value.to_f32)
+    end
+
+    def self.percent(value : Number) : self
+      new(value.to_f32, true)
+    end
+  end
+
+  struct Style
+    getter width : Length?, height : Length?, min_width : Length?, min_height : Length?, max_width : Length?, max_height : Length?, basis : Length?
+    getter direction : Direction, align : Align, justify : Justify
+    getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, margin : Float32, border : Float32, x : Float32, y : Float32
+    getter? wrap : Bool, absolute : Bool, display : Bool
+
+    # Lengths take a `Length` or any number of points (`width: 140` is
+    # `Length.points(140)`); spacing, flex factors and positions take any
+    # number.
+    def initialize(width : Length | Number | Nil = nil, height : Length | Number | Nil = nil,
+                   min_width : Length | Number | Nil = nil, min_height : Length | Number | Nil = nil,
+                   max_width : Length | Number | Nil = nil, max_height : Length | Number | Nil = nil,
+                   basis : Length | Number | Nil = nil,
+                   @direction : Direction = Direction::Column, @align : Align = Align::Stretch, @justify : Justify = Justify::Start,
+                   grow : Number = 0, shrink : Number = 1, gap : Number = 0, padding : Number = 0, margin : Number = 0,
+                   border : Number = 0, x : Number = 0, y : Number = 0, @wrap : Bool = false, @absolute : Bool = false,
+                   @display : Bool = true)
+      @width, @height = Style.length(width), Style.length(height)
+      @min_width, @min_height = Style.length(min_width), Style.length(min_height)
+      @max_width, @max_height = Style.length(max_width), Style.length(max_height)
+      @basis = Style.length(basis)
+      @grow, @shrink, @gap = grow.to_f32, shrink.to_f32, gap.to_f32
+      @padding, @margin, @border = padding.to_f32, margin.to_f32, border.to_f32
+      @x, @y = x.to_f32, y.to_f32
+      raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @margin, @border}.all? { |v| v.finite? && v >= 0 } && @x.finite? && @y.finite?
+      raise ArgumentError.new("Auto item alignment unsupported") if align.auto?
+    end
+
+    protected def self.length(value : Length | Number | Nil) : Length?
+      value.is_a?(Number) ? Length.points(value) : value
+    end
+
+    def with_display(enabled : Bool) : self
+      result = self
+      result.display = enabled
+      result
+    end
+
+    def with_position(x : Number = self.x, y : Number = self.y) : self
+      x, y = x.to_f32, y.to_f32
+      raise ArgumentError.new("Invalid layout position") unless x.finite? && y.finite?
+      result = self
+      result.x = x
+      result.y = y
+      result
+    end
+
+    def with_height(height : Length | Number | Nil) : self
+      result = self
+      result.height = Style.length(height)
+      result
+    end
+
+    def with_direction(direction : Direction) : self
+      result = self
+      result.direction = direction
+      result
+    end
+
+    def with_grow(grow : Number) : self
+      grow = grow.to_f32
+      raise ArgumentError.new("Invalid flex grow") unless grow.finite? && grow >= 0
+      result = self
+      result.grow = grow
+      result
+    end
+
+    def as_absolute : self
+      result = self
+      result.absolute = true
+      result
+    end
+
+    protected setter absolute : Bool, display : Bool, x : Float32, y : Float32, direction : Direction, grow : Float32, height : Length?
+
+    protected def apply(node : GarnetYoga::Node)
+      {% for name in %w(width height min_width min_height max_width max_height basis) %}
+        if value = @{{name.id}}
+          {% native = name == "basis" ? "flex_basis" : name %}
+          if value.percent?
+            GarnetYoga.set_{{native.id}}_percent(node, value.value)
+          else
+            GarnetYoga.set_{{native.id}}(node, value.value)
+          end
+        end
+      {% end %}
+      GarnetYoga.set_flex_direction(node, direction.value)
+      GarnetYoga.set_align_items(node, align.value)
+      GarnetYoga.set_justify_content(node, justify.yoga)
+      GarnetYoga.set_flex_wrap(node, wrap? ? 1 : 0)
+      GarnetYoga.set_position_type(node, absolute? ? 2 : 1)
+      GarnetYoga.set_display(node, display? ? 0 : 1)
+      GarnetYoga.grow(node, grow)
+      GarnetYoga.shrink(node, shrink)
+      GarnetYoga.gap(node, 2, gap)
+      GarnetYoga.padding(node, 8, padding)
+      GarnetYoga.margin(node, 8, margin)
+      GarnetYoga.border(node, 8, border)
+      if absolute?
+        GarnetYoga.position(node, 0, x)
+        GarnetYoga.position(node, 1, y)
+      end
+    end
+  end
+
+  class Node
+    getter style : Style
+    getter measure : Proc(Constraints, Size)?
+    @children : Array(Node)
+
+    def initialize(@style = Style.new, children : Enumerable(Node) = [] of Node, @measure = nil)
+      @children = children.to_a.dup
+      raise ArgumentError.new("Measured nodes must be leaves") if measure && !@children.empty?
+    end
+
+    def children : Array(Node)
+      @children.dup
+    end
+  end
+
+  class Result
+    def initialize(@boxes : Hash(Node, Rect))
+    end
+
+    def [](node : Node) : Rect
+      @boxes[node]
+    end
+  end
+
+  private class Measurement
+    getter callback : Proc(Constraints, Size)
+    property error : Exception?
+    getter box : Void* = Pointer(Void).null
+
+    def initialize(@callback)
+      @box = Box.box(self)
+    end
+  end
+
+  # A positive pixel scale aligns layout positions and sizes to the output grid.
+  # Zero preserves fractional geometry.
+  def self.calculate(root : Node, width : Float32, height : Float32, *, pixel_scale = 0_f32) : Result
+    raise ArgumentError.new("Invalid layout viewport") unless {width, height}.all? { |v| v.finite? && v >= 0 }
+    raise ArgumentError.new("Invalid layout pixel scale") unless pixel_scale.finite? && pixel_scale >= 0
+    nodes = {} of Node => GarnetYoga::Node
+    measurements = [] of Measurement
+    config = GarnetYoga.config_new
+    begin
+      GarnetYoga.config_web(config, true)
+      GarnetYoga.config_round(config, pixel_scale)
+      GarnetYoga.config_errata(config, 0)
+      build = uninitialized Proc(Node, Int32, GarnetYoga::Node)
+      build = ->(node : Node, depth : Int32) do
+        raise ArgumentError.new("Layout depth/node limit exceeded") if depth > 64 || nodes.size >= 10_000
+        raise ArgumentError.new("Layout cycle or multiple parents") if nodes.has_key?(node)
+        native = GarnetYoga.node_new(config)
+        nodes[node] = native
+        node.style.apply(native)
+        if callback = node.measure
+          context = Measurement.new(callback)
+          measurements << context
+          GarnetYoga.set_context(native, context.box)
+          GarnetYoga.measure(native, ->(handle : GarnetYoga::Node, w : Float32, wm : Int32, h : Float32, hm : Int32) {
+            measurement = Box(Measurement).unbox(GarnetYoga.context(handle))
+            output = GarnetYoga::Size.new
+            begin
+              result = measurement.callback.call(Constraints.new(wm == 0 ? nil : w, hm == 0 ? nil : h, wm == 1, hm == 1))
+              raise ArgumentError.new("Invalid measurement") unless {result.width, result.height}.all? { |v| v.finite? && v >= 0 }
+              output.width = result.width
+              output.height = result.height
+            rescue ex
+              measurement.error = ex
+              output.width = output.height = 0_f32
+            end
+            output
+          })
+        end
+        node.children.each_with_index { |child, index| GarnetYoga.insert(native, build.call(child, depth + 1), index.to_u32) }
+        native
+      end
+      native = build.call(root, 0)
+      GarnetYoga.calculate(native, width, height, 1)
+      measurements.each do |context|
+        if error = context.error
+          raise error
+        end
+      end
+      boxes = nodes.to_h { |node, handle| {node, Rect.new(GarnetYoga.get_left(handle), GarnetYoga.get_top(handle), GarnetYoga.get_width(handle), GarnetYoga.get_height(handle))} }
+      Result.new(boxes)
+    ensure
+      nodes.values.reverse_each { |node| GarnetYoga.node_free(node) }
+      GarnetYoga.config_free(config)
+    end
+  end
+end
