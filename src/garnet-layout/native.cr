@@ -1,8 +1,8 @@
-@[Link(ldflags: "#{__DIR__}/../../native/libgarnet-yoga.a")]
 {% if flag?(:darwin) %}
+  @[Link(ldflags: "#{__DIR__}/../../native/libgarnet-yoga.a")]
   @[Link("c++")]
 {% else %}
-  @[Link("stdc++")]
+  @[Link(ldflags: "#{__DIR__}/../../native/libgarnet-yoga.a -lstdc++")]
 {% end %}
 lib GarnetYoga
   alias Node = Void*
