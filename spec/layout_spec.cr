@@ -77,7 +77,7 @@ describe "Garnet::Layout::Rect vectors" do
 end
 
 it "maps every justify mode onto the matching Yoga distribution" do
-  box = ->{ Flex::Node.new(Flex::Style.new(width: Flex::Length.points(20), height: Flex::Length.points(10))) }
+  box = -> { Flex::Node.new(Flex::Style.new(width: Flex::Length.points(20), height: Flex::Length.points(10))) }
   expected = {
     Flex::Justify::Start        => {0, 20},
     Flex::Justify::Center       => {30, 50},
@@ -92,4 +92,13 @@ it "maps every justify mode onto the matching Yoga distribution" do
     result = Flex.calculate(root, 100_f32, 10_f32)
     {justify, result[first].x, result[second].x}.should eq({justify, first_x, second_x})
   end
+end
+
+it "overrides spacing and size while keeping the rest of a style" do
+  style = Flex::Style.new(direction: :row, grow: 1, padding: 2, gap: 3, height: 10)
+  spaced = style.with_spacing(padding: 6, width: 40)
+  {spaced.padding, spaced.gap, spaced.width, spaced.height, spaced.direction, spaced.grow}.should eq(
+    {6_f32, 3_f32, Flex::Length.points(40), Flex::Length.points(10), Flex::Direction::Row, 1_f32})
+  style.with_spacing.should eq(style)
+  expect_raises(ArgumentError) { style.with_spacing(gap: -1) }
 end

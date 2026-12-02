@@ -162,6 +162,25 @@ module Garnet::Layout
       result
     end
 
+    # A copy with the given spacing and size in place of these; nil keeps
+    # the current value. Lets styling override them without restating the
+    # rest of the layout.
+    def with_spacing(*, padding : Number? = nil, gap : Number? = nil,
+                     width : Length | Number | Nil = nil, height : Length | Number | Nil = nil) : self
+      result = self
+      if padding
+        raise ArgumentError.new("Invalid layout padding") unless padding.to_f32.finite? && padding >= 0
+        result.padding = padding.to_f32
+      end
+      if gap
+        raise ArgumentError.new("Invalid layout gap") unless gap.to_f32.finite? && gap >= 0
+        result.gap = gap.to_f32
+      end
+      width.try { |value| result.width = Style.length(value) }
+      height.try { |value| result.height = Style.length(value) }
+      result
+    end
+
     def as_absolute : self
       result = self
       result.absolute = true
@@ -169,6 +188,7 @@ module Garnet::Layout
     end
 
     protected setter absolute : Bool, display : Bool, x : Float32, y : Float32, direction : Direction, grow : Float32, height : Length?
+    protected setter padding : Float32, gap : Float32, width : Length?
 
     protected def apply(node : GarnetYoga::Node)
       {% for name in %w(width height min_width min_height max_width max_height basis) %}
