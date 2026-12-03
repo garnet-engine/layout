@@ -15,10 +15,54 @@ module Garnet::Layout
   # updates styles, child lists, or measure callbacks on nodes that actually
   # changed—letting Yoga skip clean subtrees during layout calculation.
   class Tree(K)
+    # Owns only raw native Yoga pointers (no Crystal object references) so
+    # finalization can never participate in a Boehm GC cycle with `K`.
+    private class NativeArena
+      getter config : Void*
+      @handles = Set(GarnetYoga::Node).new
+      @closed = false
+
+      def initialize
+        @config = GarnetYoga.config_new
+        GarnetYoga.config_web(@config, true)
+        GarnetYoga.config_errata(@config, 0)
+      end
+
+      def finalize
+        close
+      end
+
+      def closed? : Bool
+        @closed
+      end
+
+      def alloc : GarnetYoga::Node
+        handle = GarnetYoga.node_new(@config)
+        @handles << handle
+        handle
+      end
+
+      def free(handle : GarnetYoga::Node) : Nil
+        return unless @handles.delete(handle)
+        GarnetYoga.remove_all_children(handle)
+        GarnetYoga.node_free(handle)
+      end
+
+      def close : Nil
+        return if @closed
+        @handles.each { |handle| GarnetYoga.remove_all_children(handle) }
+        @handles.each { |handle| GarnetYoga.node_free(handle) }
+        @handles.clear
+        GarnetYoga.config_free(@config)
+        @closed = true
+      end
+    end
+
     private class Entry(K)
       getter handle : GarnetYoga::Node
       property style : Style? = nil
       property children = [] of K
+      property parent : K? = nil
       property measure_key : UInt64? = nil
       property measurement : Measurement? = nil
       property? has_measure : Bool = false
@@ -27,14 +71,13 @@ module Garnet::Layout
       end
     end
 
-    @config : Void*
+    @arena = NativeArena.new
     @entries = {} of K => Entry(K)
     @pixel_scale : Float32 = -1_f32
     @last_width : Float32 = -1_f32
     @last_height : Float32 = -1_f32
     @last_root : K? = nil
     @dirty = true
-    @closed = false
     @created = 0
     @updated = 0
     @reused = 0
@@ -42,32 +85,19 @@ module Garnet::Layout
     @layout_runs = 0
     getter last_stats = TreeStats.new(0, 0, 0, 0, 0, 0)
 
-    def initialize
-      @config = GarnetYoga.config_new
-      GarnetYoga.config_web(@config, true)
-      GarnetYoga.config_errata(@config, 0)
-    end
-
-    def finalize
-      close
-    end
-
     def closed? : Bool
-      @closed
+      @arena.closed?
     end
 
     def close : Nil
-      return if @closed
-      @entries.each_value { |entry| GarnetYoga.remove_all_children(entry.handle) }
-      @entries.each_value { |entry| GarnetYoga.node_free(entry.handle) }
+      return if @arena.closed?
       @entries.clear
-      GarnetYoga.config_free(@config)
-      @closed = true
+      @arena.close
     end
 
     # Begins a frame sync pass, resetting per-frame delta counters.
     def begin_sync : Nil
-      raise "Layout::Tree is closed" if @closed
+      raise "Layout::Tree is closed" if @arena.closed?
       @created = 0
       @updated = 0
       @reused = 0
@@ -79,12 +109,12 @@ module Garnet::Layout
     # from the previously synced state.
     def sync(key : K, style : Style, children : Array(K) = [] of K,
              measure : Proc(Constraints, Size)? = nil, measure_key : UInt64? = nil) : Nil
-      raise "Layout::Tree is closed" if @closed
+      raise "Layout::Tree is closed" if @arena.closed?
       raise ArgumentError.new("Measured nodes must be leaves") if measure && !children.empty?
       entry = @entries[key]?
       node_changed = false
       if entry.nil?
-        entry = Entry(K).new(GarnetYoga.node_new(@config))
+        entry = Entry(K).new(@arena.alloc)
         @entries[key] = entry
         @created += 1
         node_changed = true
@@ -94,11 +124,11 @@ module Garnet::Layout
         entry.style = style
         node_changed = true
       end
-      if sync_measure(entry, measure, measure_key)
+      if entry.children != children
+        sync_children(key, entry, children)
         node_changed = true
       end
-      if entry.children != children
-        sync_children(entry, children)
+      if sync_measure(entry, measure, measure_key)
         node_changed = true
       end
       if node_changed
@@ -111,7 +141,7 @@ module Garnet::Layout
 
     # Explicitly marks a leaf measured node dirty so Yoga re-measures it.
     def mark_dirty(key : K) : Nil
-      return if @closed
+      return if @arena.closed?
       if entry = @entries[key]?
         GarnetYoga.mark_dirty(entry.handle) if entry.has_measure?
         @dirty = true
@@ -120,13 +150,14 @@ module Garnet::Layout
 
     # Removes any retained nodes not in *live* and frees their native Yoga handles.
     def prune(live : Set(K)) : Int32
-      raise "Layout::Tree is closed" if @closed
+      raise "Layout::Tree is closed" if @arena.closed?
       dead = @entries.keys.reject { |key| live.includes?(key) }
       return 0 if dead.empty?
       dead.each do |key|
         if entry = @entries.delete(key)
-          GarnetYoga.remove_all_children(entry.handle)
-          GarnetYoga.node_free(entry.handle)
+          detach_from_parent(key, entry)
+          entry.children.each { |child_key| @entries[child_key]?.try(&.parent=(nil)) }
+          @arena.free(entry.handle)
         end
       end
       @removed += dead.size
@@ -137,7 +168,7 @@ module Garnet::Layout
     # Re-computes layout for *root* if the tree, viewport, or *pixel_scale* changed
     # since the previous pass, and returns the computed `Rect` per live node.
     def calculate(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32) : Hash(K, Rect)
-      raise "Layout::Tree is closed" if @closed
+      raise "Layout::Tree is closed" if @arena.closed?
       validate_viewport(width, height, pixel_scale)
       root_entry = @entries[root]? || raise KeyError.new("Unknown layout root #{root}")
       update_viewport(root, width, height, pixel_scale)
@@ -153,7 +184,7 @@ module Garnet::Layout
 
     private def update_viewport(root : K, width : Float32, height : Float32, pixel_scale : Float32) : Nil
       if @pixel_scale != pixel_scale
-        GarnetYoga.config_round(@config, pixel_scale)
+        GarnetYoga.config_round(@arena.config, pixel_scale)
         @pixel_scale = pixel_scale
         @dirty = true
       end
@@ -185,13 +216,26 @@ module Garnet::Layout
       end
     end
 
-    private def sync_children(entry : Entry(K), children : Array(K)) : Nil
+    private def sync_children(parent_key : K, entry : Entry(K), children : Array(K)) : Nil
+      entry.children.each { |old_child| @entries[old_child]?.try(&.parent=(nil)) }
       GarnetYoga.remove_all_children(entry.handle)
       children.each_with_index do |child_key, index|
         child_entry = @entries[child_key]? || raise KeyError.new("Child layout node must be synced before parent")
+        detach_from_parent(child_key, child_entry)
         GarnetYoga.insert(entry.handle, child_entry.handle, index.to_u32)
+        child_entry.parent = parent_key
       end
       entry.children = children.dup
+    end
+
+    private def detach_from_parent(child_key : K, child_entry : Entry(K)) : Nil
+      if old_parent_key = child_entry.parent
+        if old_parent = @entries[old_parent_key]?
+          GarnetYoga.remove_child(old_parent.handle, child_entry.handle)
+          old_parent.children.delete(child_key)
+        end
+        child_entry.parent = nil
+      end
     end
 
     private def sync_measure(entry : Entry(K), measure : Proc(Constraints, Size)?, measure_key : UInt64?) : Bool
