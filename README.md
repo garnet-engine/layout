@@ -2,8 +2,10 @@
 
 Standalone, headless flexbox layout over pinned MIT-licensed Yoga. No renderer,
 font provider, ECS or window is required. The vendored source revision is in
-`native/UPSTREAM`; `shards install` builds the static native library using a
-C++20 compiler and Make.
+`native/UPSTREAM`; `shards install` builds the static native library with
+`crystal run native/build.cr`, which uses a C++20 compiler and Make on macOS and
+Linux, and the MSVC toolchain (`cl`/`lib`, found through `vswhere` when not on
+`PATH`) on Windows.
 
 ```crystal
 require "garnet-layout"
@@ -42,7 +44,7 @@ border boxes, disables pixel rounding and sets Yoga errata to none. This is not
 a complete CSS interface: per-edge spacing, auto margins, RTL layout, baselines,
 grid and all intrinsic sizing keywords remain outside this slice.
 
-Run `make -C native -j6` then `CRYSTAL_CACHE_DIR=/tmp/garnet-layout crystal spec`.
+Run `crystal run native/build.cr` (or `make -C native -j6`) then `CRYSTAL_CACHE_DIR=/tmp/garnet-layout crystal spec`.
 The tree is limited to 10,000 nodes and depth 64; cycles and shared children
 raise. Native validation has been performed on macOS arm64; other platforms
 need their own execution evidence.
