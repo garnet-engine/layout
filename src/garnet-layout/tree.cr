@@ -211,9 +211,17 @@ module Garnet::Layout
     private def collect_boxes : Hash(K, Rect)
       @entries.to_h do |key, entry|
         handle = entry.handle
-        {key, Rect.new(GarnetYoga.get_left(handle), GarnetYoga.get_top(handle),
-          GarnetYoga.get_width(handle), GarnetYoga.get_height(handle))}
+        {key, Rect.new(
+          finite_or_zero(GarnetYoga.get_left(handle)),
+          finite_or_zero(GarnetYoga.get_top(handle)),
+          finite_or_zero(GarnetYoga.get_width(handle)),
+          finite_or_zero(GarnetYoga.get_height(handle))
+        )}
       end
+    end
+
+    private def finite_or_zero(value : Float32) : Float32
+      value.finite? ? value : 0_f32
     end
 
     private def sync_children(parent_key : K, entry : Entry(K), children : Array(K)) : Nil

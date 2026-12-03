@@ -134,4 +134,19 @@ describe Garnet::Layout::Tree do
       tree.close
     end
   end
+
+  it "returns finite zero boxes for newly added children under display-none subtrees" do
+    tree = Garnet::Layout::Tree(String).new
+    begin
+      tree.begin_sync
+      tree.sync("child", Garnet::Layout::Style.new(height: 20))
+      tree.sync("hidden", Garnet::Layout::Style.new(display: false), ["child"])
+      tree.sync("root", Garnet::Layout::Style.new, ["hidden"])
+      boxes = tree.calculate("root", 200_f32, 100_f32)
+      boxes["child"].width.finite?.should be_true
+      boxes["child"].height.finite?.should be_true
+    ensure
+      tree.close
+    end
+  end
 end
