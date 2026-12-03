@@ -105,4 +105,33 @@ describe Garnet::Layout::Tree do
       tree.close
     end
   end
+
+  it "reparents retained nodes cleanly across frames regardless of sync order" do
+    tree = Garnet::Layout::Tree(String).new
+    begin
+      box = Garnet::Layout::Style.new(width: 50, height: 30)
+      col = Garnet::Layout::Style.new(direction: :column, height: 100)
+      root = Garnet::Layout::Style.new(direction: :row)
+
+      tree.begin_sync
+      tree.sync("item", box)
+      tree.sync("a", col, ["item"])
+      tree.sync("b", col, [] of String)
+      tree.sync("root", root, ["a", "b"])
+      boxes = tree.calculate("root", 200_f32, 100_f32)
+      boxes["item"].should eq(Garnet::Layout::Rect.new(0, 0, 50, 30))
+
+      # Move "item" from "a" to "b", syncing "b" BEFORE "a"
+      tree.begin_sync
+      tree.sync("item", box)
+      tree.sync("b", col, ["item"])
+      tree.sync("a", col, [] of String)
+      tree.sync("root", root, ["a", "b"])
+      boxes2 = tree.calculate("root", 200_f32, 100_f32)
+      boxes2["item"].should eq(Garnet::Layout::Rect.new(0, 0, 50, 30))
+      boxes2["b"].width.should eq(50_f32)
+    ensure
+      tree.close
+    end
+  end
 end

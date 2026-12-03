@@ -23,6 +23,7 @@ lib GarnetYoga
   fun node_free = YGNodeFree(node : Node)
   fun node_reset = YGNodeReset(node : Node)
   fun mark_dirty = YGNodeMarkDirty(node : Node)
+  fun remove_child = YGNodeRemoveChild(node : Node, child : Node)
   fun remove_all_children = YGNodeRemoveAllChildren(node : Node)
   fun insert = YGNodeInsertChild(node : Node, child : Node, index : UInt32)
   fun context = YGNodeGetContext(node : Node) : Void*
