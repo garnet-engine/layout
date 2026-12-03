@@ -1,4 +1,6 @@
-{% if flag?(:darwin) %}
+{% if flag?(:win32) %}
+  @[Link(ldflags: "\"#{__DIR__}\\..\\..\\native\\garnet-yoga.lib\"")]
+{% elsif flag?(:darwin) %}
   @[Link(ldflags: "#{__DIR__}/../../native/libgarnet-yoga.a")]
   @[Link("c++")]
 {% else %}
