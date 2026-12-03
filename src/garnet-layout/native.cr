@@ -21,6 +21,9 @@ lib GarnetYoga
   fun config_errata = YGConfigSetErrata(config : Void*, value : Int32)
   fun node_new = YGNodeNewWithConfig(config : Void*) : Node
   fun node_free = YGNodeFree(node : Node)
+  fun node_reset = YGNodeReset(node : Node)
+  fun mark_dirty = YGNodeMarkDirty(node : Node)
+  fun remove_all_children = YGNodeRemoveAllChildren(node : Node)
   fun insert = YGNodeInsertChild(node : Node, child : Node, index : UInt32)
   fun context = YGNodeGetContext(node : Node) : Void*
   fun set_context = YGNodeSetContext(node : Node, value : Void*)
@@ -33,6 +36,10 @@ lib GarnetYoga
     fun set_{{field.underscore.id}} = {{("YGNodeStyleSet" + field).id}}(node : Node, value : Float32)
     fun set_{{field.underscore.id}}_percent = {{("YGNodeStyleSet" + field + "Percent").id}}(node : Node, value : Float32)
   {% end %}
+  fun set_width_auto = YGNodeStyleSetWidthAuto(node : Node)
+  fun set_height_auto = YGNodeStyleSetHeightAuto(node : Node)
+  fun set_flex_basis_auto = YGNodeStyleSetFlexBasisAuto(node : Node)
+  fun set_position_auto = YGNodeStyleSetPositionAuto(node : Node, edge : Int32)
   {% for field in %w(FlexDirection AlignItems JustifyContent FlexWrap PositionType Display) %}
     fun set_{{field.underscore.id}} = {{("YGNodeStyleSet" + field).id}}(node : Node, value : Int32)
   {% end %}
