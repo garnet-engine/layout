@@ -48,3 +48,12 @@ Run `crystal run native/build.cr` (or `make -C native -j6`) then `CRYSTAL_CACHE_
 The tree is limited to 10,000 nodes and depth 64; cycles and shared children
 raise. Native validation has been performed on macOS arm64; other platforms
 need their own execution evidence.
+
+## Incremental layout (`Layout::Tree`)
+
+`Garnet::Layout::Tree(K)` retains native Yoga nodes across frames keyed by `K`.
+Sync each node with `tree.sync(key, style, children, measure, measure_key)`,
+prune removed keys with `tree.prune(live_keys)`, and compute boxes with
+`tree.calculate(root_key, width, height, pixel_scale:)`. Only nodes whose
+style, children, or measure key changed touch Yoga, and unchanged frames skip
+re-running Yoga completely. Close the tree with `#close` when finished.

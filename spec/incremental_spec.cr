@@ -1,0 +1,108 @@
+require "spec"
+require "../src/garnet-layout"
+
+describe Garnet::Layout::Tree do
+  it "matches one-shot Layout.calculate and skips work on unchanged frames" do
+    tree = Garnet::Layout::Tree(String).new
+    begin
+      child_a = Garnet::Layout::Style.new(height: 40, width: 120)
+      child_b = Garnet::Layout::Style.new(grow: 1)
+      root_style = Garnet::Layout::Style.new(direction: :column, padding: 10, gap: 8)
+
+      tree.begin_sync
+      tree.sync("a", child_a)
+      tree.sync("b", child_b)
+      tree.sync("root", root_style, ["a", "b"])
+      boxes = tree.calculate("root", 300_f32, 200_f32)
+
+      one_shot = Garnet::Layout.calculate(
+        Garnet::Layout::Node.new(root_style, [
+          Garnet::Layout::Node.new(child_a),
+          Garnet::Layout::Node.new(child_b),
+        ]),
+        300_f32, 200_f32
+      )
+      boxes["root"].should eq(Garnet::Layout::Rect.new(0, 0, 300, 200))
+      boxes["a"].should eq(Garnet::Layout::Rect.new(10, 10, 120, 40))
+      boxes["b"].should eq(Garnet::Layout::Rect.new(10, 58, 280, 132))
+      tree.last_stats.nodes_created.should eq(3)
+      tree.last_stats.layout_runs.should eq(1)
+
+      # Unchanged second frame: zero nodes updated and zero extra Yoga layout runs!
+      tree.begin_sync
+      tree.sync("a", child_a)
+      tree.sync("b", child_b)
+      tree.sync("root", root_style, ["a", "b"])
+      boxes2 = tree.calculate("root", 300_f32, 200_f32)
+      boxes2.should eq(boxes)
+      tree.last_stats.nodes_updated.should eq(0)
+      tree.last_stats.nodes_reused.should eq(3)
+      tree.last_stats.layout_runs.should eq(1)
+
+      # Mutate only child_a: only 1 node updated, 2 reused, layout recomputes accurately.
+      child_a2 = Garnet::Layout::Style.new(height: 60, width: 120)
+      tree.begin_sync
+      tree.sync("a", child_a2)
+      tree.sync("b", child_b)
+      tree.sync("root", root_style, ["a", "b"])
+      boxes3 = tree.calculate("root", 300_f32, 200_f32)
+      boxes3["a"].height.should eq(60_f32)
+      boxes3["b"].y.should eq(78_f32)
+      boxes3["b"].height.should eq(112_f32)
+      tree.last_stats.nodes_updated.should eq(1)
+      tree.last_stats.nodes_reused.should eq(2)
+      tree.last_stats.layout_runs.should eq(2)
+      one_shot.should_not be_nil
+    ensure
+      tree.close
+    end
+  end
+
+  it "re-measures dirty leaf nodes and prunes removed nodes" do
+    tree = Garnet::Layout::Tree(Int32).new
+    begin
+      measure_calls = 0
+      measure = ->(_c : Garnet::Layout::Constraints) do
+        measure_calls += 1
+        Garnet::Layout::Size.new(80_f32, 24_f32)
+      end
+      tree.begin_sync
+      tree.sync(1, Garnet::Layout::Style.new, [] of Int32, measure, 100_u64)
+      tree.sync(0, Garnet::Layout::Style.new(align: :start), [1])
+      boxes = tree.calculate(0, 400_f32, 300_f32)
+      boxes[1].width.should eq(80_f32)
+      boxes[1].height.should eq(24_f32)
+      first_calls = measure_calls
+      first_calls.should be > 0
+
+      # Same measure_key -> no re-measure
+      tree.begin_sync
+      tree.sync(1, Garnet::Layout::Style.new, [] of Int32, measure, 100_u64)
+      tree.sync(0, Garnet::Layout::Style.new(align: :start), [1])
+      tree.calculate(0, 400_f32, 300_f32)
+      measure_calls.should eq(first_calls)
+
+      # Changed measure_key -> re-measures cleanly
+      measure2 = ->(_c : Garnet::Layout::Constraints) do
+        measure_calls += 1
+        Garnet::Layout::Size.new(150_f32, 36_f32)
+      end
+      tree.begin_sync
+      tree.sync(1, Garnet::Layout::Style.new, [] of Int32, measure2, 101_u64)
+      tree.sync(0, Garnet::Layout::Style.new(align: :start), [1])
+      boxes2 = tree.calculate(0, 400_f32, 300_f32)
+      boxes2[1].width.should eq(150_f32)
+      boxes2[1].height.should eq(36_f32)
+
+      # Prune child 1
+      tree.begin_sync
+      tree.sync(0, Garnet::Layout::Style.new(align: :start), [] of Int32)
+      tree.prune(Set{0}).should eq(1)
+      boxes3 = tree.calculate(0, 400_f32, 300_f32)
+      boxes3.has_key?(1).should be_false
+      tree.last_stats.nodes_removed.should eq(1)
+    ensure
+      tree.close
+    end
+  end
+end

@@ -2,6 +2,7 @@ require "set"
 require "garnet-math/vec"
 require "garnet-math/rect"
 require "./garnet-layout/native"
+require "./garnet-layout/tree"
 
 module Garnet::Layout
   enum Direction
@@ -191,16 +192,23 @@ module Garnet::Layout
     protected setter padding : Float32, gap : Float32, width : Length?
 
     protected def apply(node : GarnetYoga::Node)
-      {% for name in %w(width height min_width min_height max_width max_height basis) %}
-        if value = @{{name.id}}
-          {% native = name == "basis" ? "flex_basis" : name %}
-          if value.percent?
-            GarnetYoga.set_{{native.id}}_percent(node, value.value)
-          else
-            GarnetYoga.set_{{native.id}}(node, value.value)
-          end
-        end
-      {% end %}
+      apply_length(node, @width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_width(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_width_percent(n, v) },
+        ->(n : GarnetYoga::Node) { GarnetYoga.set_width_auto(n) })
+      apply_length(node, @height, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_height(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_height_percent(n, v) },
+        ->(n : GarnetYoga::Node) { GarnetYoga.set_height_auto(n) })
+      apply_length(node, @basis, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_flex_basis(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_flex_basis_percent(n, v) },
+        ->(n : GarnetYoga::Node) { GarnetYoga.set_flex_basis_auto(n) })
+      apply_opt_length(node, @min_width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_min_width(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_min_width_percent(n, v) })
+      apply_opt_length(node, @min_height, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_min_height(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_min_height_percent(n, v) })
+      apply_opt_length(node, @max_width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_width(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_width_percent(n, v) })
+      apply_opt_length(node, @max_height, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_height(n, v) },
+        ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_height_percent(n, v) })
       GarnetYoga.set_flex_direction(node, direction.value)
       GarnetYoga.set_align_items(node, align.value)
       GarnetYoga.set_justify_content(node, justify.yoga)
@@ -216,6 +224,30 @@ module Garnet::Layout
       if absolute?
         GarnetYoga.position(node, 0, x)
         GarnetYoga.position(node, 1, y)
+      else
+        GarnetYoga.set_position_auto(node, 0)
+        GarnetYoga.set_position_auto(node, 1)
+      end
+    end
+
+    private def apply_length(node : GarnetYoga::Node, value : Length?,
+                             set_points : Proc(GarnetYoga::Node, Float32, Nil),
+                             set_percent : Proc(GarnetYoga::Node, Float32, Nil),
+                             set_auto : Proc(GarnetYoga::Node, Nil)) : Nil
+      if value
+        value.percent? ? set_percent.call(node, value.value) : set_points.call(node, value.value)
+      else
+        set_auto.call(node)
+      end
+    end
+
+    private def apply_opt_length(node : GarnetYoga::Node, value : Length?,
+                                 set_points : Proc(GarnetYoga::Node, Float32, Nil),
+                                 set_percent : Proc(GarnetYoga::Node, Float32, Nil)) : Nil
+      if value
+        value.percent? ? set_percent.call(node, value.value) : set_points.call(node, value.value)
+      else
+        set_points.call(node, Float32::NAN)
       end
     end
   end
