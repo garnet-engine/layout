@@ -49,6 +49,8 @@ lib GarnetYoga
   fun gap = YGNodeStyleSetGap(node : Node, gutter : Int32, value : Float32)
   fun padding = YGNodeStyleSetPadding(node : Node, edge : Int32, value : Float32)
   fun margin = YGNodeStyleSetMargin(node : Node, edge : Int32, value : Float32)
+  fun margin_percent = YGNodeStyleSetMarginPercent(node : Node, edge : Int32, value : Float32)
+  fun margin_auto = YGNodeStyleSetMarginAuto(node : Node, edge : Int32)
   fun border = YGNodeStyleSetBorder(node : Node, edge : Int32, value : Float32)
   fun position = YGNodeStyleSetPosition(node : Node, edge : Int32, value : Float32)
 end

@@ -78,6 +78,7 @@ module Garnet::Layout
     @last_height : Float32 = -1_f32
     @last_root : K? = nil
     @dirty = true
+    @cached_boxes : Hash(K, Rect)? = nil
     @created = 0
     @updated = 0
     @reused = 0
@@ -92,6 +93,7 @@ module Garnet::Layout
     def close : Nil
       return if @arena.closed?
       @entries.clear
+      @cached_boxes = nil
       @arena.close
     end
 
@@ -104,13 +106,24 @@ module Garnet::Layout
       @removed = 0
     end
 
+    # Returns the retained measure key for *key*, or nil if *key* is unknown or
+    # currently has no measure callback. Callers can check this before allocating
+    # a measure closure.
+    def measure_key?(key : K) : UInt64?
+      if entry = @entries[key]?
+        entry.measure_key if entry.has_measure?
+      end
+    end
+
     # Synchronizes one node's style, child key order, and optional leaf measure
     # callback. Only touches Yoga when style, children, or *measure_key* differ
-    # from the previously synced state.
+    # from the previously synced state. When *keep_measure* is true, preserves
+    # the node's existing measure callback without requiring a new closure.
     def sync(key : K, style : Style, children : Array(K) = [] of K,
-             measure : Proc(Constraints, Size)? = nil, measure_key : UInt64? = nil) : Nil
+             measure : Proc(Constraints, Size)? = nil, measure_key : UInt64? = nil,
+             *, keep_measure : Bool = false) : Nil
       raise "Layout::Tree is closed" if @arena.closed?
-      raise ArgumentError.new("Measured nodes must be leaves") if measure && !children.empty?
+      raise ArgumentError.new("Measured nodes must be leaves") if (measure || keep_measure) && !children.empty?
       entry = @entries[key]?
       node_changed = false
       if entry.nil?
@@ -128,7 +141,7 @@ module Garnet::Layout
         sync_children(key, entry, children)
         node_changed = true
       end
-      if sync_measure(entry, measure, measure_key)
+      if !keep_measure && sync_measure(entry, measure, measure_key)
         node_changed = true
       end
       if node_changed
@@ -151,8 +164,11 @@ module Garnet::Layout
     # Removes any retained nodes not in *live* and frees their native Yoga handles.
     def prune(live : Set(K)) : Int32
       raise "Layout::Tree is closed" if @arena.closed?
-      dead = @entries.keys.reject { |key| live.includes?(key) }
-      return 0 if dead.empty?
+      dead : Array(K)? = nil
+      @entries.each_key do |key|
+        (dead ||= [] of K) << key unless live.includes?(key)
+      end
+      return 0 unless dead
       dead.each do |key|
         if entry = @entries.delete(key)
           detach_from_parent(key, entry)
@@ -162,19 +178,29 @@ module Garnet::Layout
       end
       @removed += dead.size
       @dirty = true
+      @cached_boxes = nil
       dead.size
     end
 
     # Re-computes layout for *root* if the tree, viewport, or *pixel_scale* changed
     # since the previous pass, and returns the computed `Rect` per live node.
     def calculate(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32) : Hash(K, Rect)
+      calculate_view(root, width, height, pixel_scale: pixel_scale).dup
+    end
+
+    # Like `#calculate`, but returns the retained read-only box table without
+    # copying. Callers must not mutate the returned hash.
+    def calculate_view(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32) : Hash(K, Rect)
       raise "Layout::Tree is closed" if @arena.closed?
       validate_viewport(width, height, pixel_scale)
       root_entry = @entries[root]? || raise KeyError.new("Unknown layout root #{root}")
       update_viewport(root, width, height, pixel_scale)
-      recompute(root_entry, width, height) if @dirty
+      if @dirty || @cached_boxes.nil?
+        recompute(root_entry, width, height) if @dirty
+        @cached_boxes = collect_boxes
+      end
       @last_stats = TreeStats.new(@entries.size, @created, @updated, @reused, @removed, @layout_runs)
-      collect_boxes
+      @cached_boxes.not_nil!
     end
 
     private def validate_viewport(width : Float32, height : Float32, pixel_scale : Float32) : Nil

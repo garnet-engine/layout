@@ -96,21 +96,73 @@ module Garnet::Layout
     end
   end
 
+  # Margin value for a layout edge: points, percent, or `auto` (absorbing
+  # remaining free space along an axis, matching CSS `margin: auto`).
+  struct Margin
+    enum Unit
+      Points
+      Percent
+      Auto
+    end
+
+    getter value : Float32
+    getter unit : Unit
+
+    AUTO = new(0_f32, Unit::Auto)
+
+    def initialize(value : Number = 0_f32, @unit : Unit = Unit::Points)
+      @value = value.to_f32
+      unless @unit.auto? || @value.finite?
+        raise ArgumentError.new("Layout margins must be finite")
+      end
+    end
+
+    def self.points(value : Number) : self
+      new(value.to_f32, Unit::Points)
+    end
+
+    def self.percent(value : Number) : self
+      new(value.to_f32, Unit::Percent)
+    end
+
+    def self.auto : self
+      AUTO
+    end
+
+    def auto? : Bool
+      @unit.auto?
+    end
+
+    def percent? : Bool
+      @unit.percent?
+    end
+  end
+
   struct Style
     getter width : Length?, height : Length?, min_width : Length?, min_height : Length?, max_width : Length?, max_height : Length?, basis : Length?
     getter direction : Direction, align : Align, justify : Justify
-    getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, margin : Float32, border : Float32, x : Float32, y : Float32
+    getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, border : Float32, x : Float32, y : Float32
+    getter margin_left : Margin, margin_top : Margin, margin_right : Margin, margin_bottom : Margin
     getter? wrap : Bool, absolute : Bool, display : Bool
 
+    def margin : Margin
+      @margin_left
+    end
+
     # Lengths take a `Length` or any number of points (`width: 140` is
-    # `Length.points(140)`); spacing, flex factors and positions take any
-    # number.
+    # `Length.points(140)`); margins accept a number, `Margin`, or `:auto`
+    # uniformly (`margin: :auto`), per axis (`margin_x: :auto`, `margin_y: :auto`),
+    # or per edge (`margin_left: :auto`, etc.).
     def initialize(width : Length | Number | Nil = nil, height : Length | Number | Nil = nil,
                    min_width : Length | Number | Nil = nil, min_height : Length | Number | Nil = nil,
                    max_width : Length | Number | Nil = nil, max_height : Length | Number | Nil = nil,
                    basis : Length | Number | Nil = nil,
                    @direction : Direction = Direction::Column, @align : Align = Align::Stretch, @justify : Justify = Justify::Start,
-                   grow : Number = 0, shrink : Number = 1, gap : Number = 0, padding : Number = 0, margin : Number = 0,
+                   grow : Number = 0, shrink : Number = 1, gap : Number = 0, padding : Number = 0,
+                   margin : Margin | Number | Symbol = 0,
+                   margin_x : Margin | Number | Symbol | Nil = nil, margin_y : Margin | Number | Symbol | Nil = nil,
+                   margin_left : Margin | Number | Symbol | Nil = nil, margin_top : Margin | Number | Symbol | Nil = nil,
+                   margin_right : Margin | Number | Symbol | Nil = nil, margin_bottom : Margin | Number | Symbol | Nil = nil,
                    border : Number = 0, x : Number = 0, y : Number = 0, @wrap : Bool = false, @absolute : Bool = false,
                    @display : Bool = true)
       @width, @height = Style.length(width), Style.length(height)
@@ -118,14 +170,35 @@ module Garnet::Layout
       @max_width, @max_height = Style.length(max_width), Style.length(max_height)
       @basis = Style.length(basis)
       @grow, @shrink, @gap = grow.to_f32, shrink.to_f32, gap.to_f32
-      @padding, @margin, @border = padding.to_f32, margin.to_f32, border.to_f32
+      @padding, @border = padding.to_f32, border.to_f32
+      base_margin = Style.parse_margin(margin)
+      mx = margin_x ? Style.parse_margin(margin_x) : base_margin
+      my = margin_y ? Style.parse_margin(margin_y) : base_margin
+      @margin_left = margin_left ? Style.parse_margin(margin_left) : mx
+      @margin_right = margin_right ? Style.parse_margin(margin_right) : mx
+      @margin_top = margin_top ? Style.parse_margin(margin_top) : my
+      @margin_bottom = margin_bottom ? Style.parse_margin(margin_bottom) : my
       @x, @y = x.to_f32, y.to_f32
-      raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @margin, @border}.all? { |v| v.finite? && v >= 0 } && @x.finite? && @y.finite?
+      raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @border}.all? { |v| v.finite? && v >= 0 } && @x.finite? && @y.finite?
       raise ArgumentError.new("Auto item alignment unsupported") if align.auto?
     end
 
     protected def self.length(value : Length | Number | Nil) : Length?
       value.is_a?(Number) ? Length.points(value) : value
+    end
+
+    protected def self.parse_margin(value : Margin | Number | Symbol) : Margin
+      case value
+      when Margin
+        value
+      when Number
+        Margin.points(value)
+      when Symbol
+        raise ArgumentError.new("Unsupported margin symbol :#{value}; expected :auto") unless value == :auto
+        Margin::AUTO
+      else
+        raise ArgumentError.new("Unsupported margin value")
+      end
     end
 
     def with_display(enabled : Bool) : self
@@ -219,7 +292,10 @@ module Garnet::Layout
       GarnetYoga.shrink(node, shrink)
       GarnetYoga.gap(node, 2, gap)
       GarnetYoga.padding(node, 8, padding)
-      GarnetYoga.margin(node, 8, margin)
+      apply_margin(node, 0, @margin_left)
+      apply_margin(node, 1, @margin_top)
+      apply_margin(node, 2, @margin_right)
+      apply_margin(node, 3, @margin_bottom)
       GarnetYoga.border(node, 8, border)
       if absolute?
         GarnetYoga.position(node, 0, x)
@@ -248,6 +324,14 @@ module Garnet::Layout
         value.percent? ? set_percent.call(node, value.value) : set_points.call(node, value.value)
       else
         set_points.call(node, Float32::NAN)
+      end
+    end
+
+    private def apply_margin(node : GarnetYoga::Node, edge : Int32, margin : Margin) : Nil
+      case margin.unit
+      in .points?  then GarnetYoga.margin(node, edge, margin.value)
+      in .percent? then GarnetYoga.margin_percent(node, edge, margin.value)
+      in .auto?    then GarnetYoga.margin_auto(node, edge)
       end
     end
   end

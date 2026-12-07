@@ -102,3 +102,27 @@ it "overrides spacing and size while keeping the rest of a style" do
   style.with_spacing.should eq(style)
   expect_raises(ArgumentError) { style.with_spacing(gap: -1) }
 end
+
+it "supports CSS-style auto margins uniformly, per axis, and per edge" do
+  # margin_x: :auto centers horizontally within available width
+  centered_x = Flex::Node.new(Flex::Style.new(width: 60, height: 20, margin_x: :auto))
+  root_x = Flex::Node.new(Flex::Style.new(direction: :column), [centered_x])
+  res_x = Flex.calculate(root_x, 200_f32, 100_f32)
+  res_x[centered_x].x.should eq(70_f32)
+  res_x[centered_x].y.should eq(0_f32)
+
+  # margin: :auto centers along both axes
+  centered_both = Flex::Node.new(Flex::Style.new(width: 60, height: 20, margin: :auto))
+  root_both = Flex::Node.new(Flex::Style.new(direction: :column), [centered_both])
+  res_both = Flex.calculate(root_both, 200_f32, 100_f32)
+  res_both[centered_both].x.should eq(70_f32)
+  res_both[centered_both].y.should eq(40_f32)
+
+  # margin_left: :auto pushes a row item to the trailing edge
+  left = Flex::Node.new(Flex::Style.new(width: 30, height: 20))
+  right = Flex::Node.new(Flex::Style.new(width: 40, height: 20, margin_left: :auto))
+  row = Flex::Node.new(Flex::Style.new(direction: :row), [left, right])
+  res_row = Flex.calculate(row, 200_f32, 40_f32)
+  res_row[left].x.should eq(0_f32)
+  res_row[right].x.should eq(160_f32)
+end
