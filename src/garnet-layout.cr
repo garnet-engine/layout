@@ -142,6 +142,7 @@ module Garnet::Layout
     getter width : Length?, height : Length?, min_width : Length?, min_height : Length?, max_width : Length?, max_height : Length?, basis : Length?
     getter direction : Direction, align : Align, justify : Justify
     getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, border : Float32, x : Float32, y : Float32
+    getter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
     getter margin_left : Margin, margin_top : Margin, margin_right : Margin, margin_bottom : Margin
     getter? wrap : Bool, absolute : Bool, display : Bool
 
@@ -159,6 +160,8 @@ module Garnet::Layout
                    basis : Length | Number | Nil = nil,
                    @direction : Direction = Direction::Column, @align : Align = Align::Stretch, @justify : Justify = Justify::Start,
                    grow : Number = 0, shrink : Number = 1, gap : Number = 0, padding : Number = 0,
+                   padding_left : Number? = nil, padding_top : Number? = nil,
+                   padding_right : Number? = nil, padding_bottom : Number? = nil,
                    margin : Margin | Number | Symbol = 0,
                    margin_x : Margin | Number | Symbol | Nil = nil, margin_y : Margin | Number | Symbol | Nil = nil,
                    margin_left : Margin | Number | Symbol | Nil = nil, margin_top : Margin | Number | Symbol | Nil = nil,
@@ -171,6 +174,10 @@ module Garnet::Layout
       @basis = Style.length(basis)
       @grow, @shrink, @gap = grow.to_f32, shrink.to_f32, gap.to_f32
       @padding, @border = padding.to_f32, border.to_f32
+      @padding_left = padding_left.try(&.to_f32)
+      @padding_top = padding_top.try(&.to_f32)
+      @padding_right = padding_right.try(&.to_f32)
+      @padding_bottom = padding_bottom.try(&.to_f32)
       base_margin = Style.parse_margin(margin)
       mx = margin_x ? Style.parse_margin(margin_x) : base_margin
       my = margin_y ? Style.parse_margin(margin_y) : base_margin
@@ -179,7 +186,9 @@ module Garnet::Layout
       @margin_top = margin_top ? Style.parse_margin(margin_top) : my
       @margin_bottom = margin_bottom ? Style.parse_margin(margin_bottom) : my
       @x, @y = x.to_f32, y.to_f32
-      raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @border}.all? { |v| v.finite? && v >= 0 } && @x.finite? && @y.finite?
+      raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @border}.all? { |v| v.finite? && v >= 0 } &&
+                                                                    {@padding_left, @padding_top, @padding_right, @padding_bottom}.all? { |v| v.nil? || (v.finite? && v >= 0) } &&
+                                                                    @x.finite? && @y.finite?
       raise ArgumentError.new("Auto item alignment unsupported") if align.auto?
     end
 
@@ -222,6 +231,18 @@ module Garnet::Layout
       result
     end
 
+    def with_min_width(min_width : Length | Number | Nil) : self
+      result = self
+      result.min_width = Style.length(min_width)
+      result
+    end
+
+    def with_min_height(min_height : Length | Number | Nil) : self
+      result = self
+      result.min_height = Style.length(min_height)
+      result
+    end
+
     def with_direction(direction : Direction) : self
       result = self
       result.direction = direction
@@ -239,12 +260,31 @@ module Garnet::Layout
     # A copy with the given spacing and size in place of these; nil keeps
     # the current value. Lets styling override them without restating the
     # rest of the layout.
-    def with_spacing(*, padding : Number? = nil, gap : Number? = nil,
+    def with_spacing(*, padding : Number? = nil,
+                     padding_left : Number? = nil, padding_top : Number? = nil,
+                     padding_right : Number? = nil, padding_bottom : Number? = nil,
+                     gap : Number? = nil,
                      width : Length | Number | Nil = nil, height : Length | Number | Nil = nil) : self
       result = self
       if padding
         raise ArgumentError.new("Invalid layout padding") unless padding.to_f32.finite? && padding >= 0
         result.padding = padding.to_f32
+      end
+      if padding_left
+        raise ArgumentError.new("Invalid layout padding") unless padding_left.to_f32.finite? && padding_left >= 0
+        result.padding_left = padding_left.to_f32
+      end
+      if padding_top
+        raise ArgumentError.new("Invalid layout padding") unless padding_top.to_f32.finite? && padding_top >= 0
+        result.padding_top = padding_top.to_f32
+      end
+      if padding_right
+        raise ArgumentError.new("Invalid layout padding") unless padding_right.to_f32.finite? && padding_right >= 0
+        result.padding_right = padding_right.to_f32
+      end
+      if padding_bottom
+        raise ArgumentError.new("Invalid layout padding") unless padding_bottom.to_f32.finite? && padding_bottom >= 0
+        result.padding_bottom = padding_bottom.to_f32
       end
       if gap
         raise ArgumentError.new("Invalid layout gap") unless gap.to_f32.finite? && gap >= 0
@@ -262,7 +302,8 @@ module Garnet::Layout
     end
 
     protected setter absolute : Bool, display : Bool, x : Float32, y : Float32, direction : Direction, grow : Float32, height : Length?
-    protected setter padding : Float32, gap : Float32, width : Length?
+    protected setter padding : Float32, gap : Float32, width : Length?, min_width : Length?, min_height : Length?
+    protected setter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
 
     protected def apply(node : GarnetYoga::Node)
       apply_length(node, @width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_width(n, v) },
@@ -291,7 +332,10 @@ module Garnet::Layout
       GarnetYoga.grow(node, grow)
       GarnetYoga.shrink(node, shrink)
       GarnetYoga.gap(node, 2, gap)
-      GarnetYoga.padding(node, 8, padding)
+      GarnetYoga.padding(node, 0, @padding_left || padding)
+      GarnetYoga.padding(node, 1, @padding_top || padding)
+      GarnetYoga.padding(node, 2, @padding_right || padding)
+      GarnetYoga.padding(node, 3, @padding_bottom || padding)
       apply_margin(node, 0, @margin_left)
       apply_margin(node, 1, @margin_top)
       apply_margin(node, 2, @margin_right)
