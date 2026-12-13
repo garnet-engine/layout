@@ -195,12 +195,14 @@ module Garnet::Layout
       validate_viewport(width, height, pixel_scale)
       root_entry = @entries[root]? || raise KeyError.new("Unknown layout root #{root}")
       update_viewport(root, width, height, pixel_scale)
-      if @dirty || @cached_boxes.nil?
+      boxes = @cached_boxes
+      if @dirty || boxes.nil?
         recompute(root_entry, width, height) if @dirty
-        @cached_boxes = collect_boxes
+        boxes = collect_boxes
+        @cached_boxes = boxes
       end
       @last_stats = TreeStats.new(@entries.size, @created, @updated, @reused, @removed, @layout_runs)
-      @cached_boxes.not_nil!
+      boxes
     end
 
     private def validate_viewport(width : Float32, height : Float32, pixel_scale : Float32) : Nil
