@@ -126,3 +126,14 @@ it "supports CSS-style auto margins uniformly, per axis, and per edge" do
   res_row[left].x.should eq(0_f32)
   res_row[right].x.should eq(160_f32)
 end
+
+it "overrides individual padding edges while retaining the other insets" do
+  style = Flex::Style.new(padding: 6, padding_left: 12, padding_bottom: 4)
+  child = Flex::Node.new(Flex::Style.new(grow: 1))
+  root = Flex::Node.new(style.with_spacing(padding_top: 0), [child])
+  box = Flex.calculate(root, 100_f32, 50_f32)[child]
+  {box.x, box.y, box.width, box.height}.should eq({12, 0, 82, 46})
+  style.padding_top.should be_nil
+  expect_raises(ArgumentError) { style.with_spacing(padding_right: -1) }
+  expect_raises(ArgumentError) { Flex::Style.new(padding_left: Float32::NAN) }
+end

@@ -37,7 +37,7 @@ including collection triggered by a callback.
 
 The initial profile supports row/column and reversed directions, wrap, grow,
 shrink, basis, point/percentage dimensions and min/max constraints, item
-alignment, justification, uniform gap/padding/margin/border, absolute x/y
+alignment, justification, uniform gap/margin/border, padding with optional per-side overrides, absolute x/y
 placement and display-none. Defaults are explicit: column, stretch, start,
 shrink 1, grow 0, relative placement and no spacing. Calculation is LTR, uses
 border boxes, disables pixel rounding and sets Yoga errata to none. This is not
