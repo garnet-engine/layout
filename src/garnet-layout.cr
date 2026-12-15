@@ -18,6 +18,13 @@ module Garnet::Layout
     End
     Stretch
   end
+  # Matches the vendored YGOverflow values. Clipping and scroll offsets
+  # belong to the renderer. Scroll changes the main-axis measurement.
+  enum Overflow
+    Visible
+    Hidden
+    Scroll
+  end
   enum Justify
     Start
     Center
@@ -140,7 +147,7 @@ module Garnet::Layout
 
   struct Style
     getter width : Length?, height : Length?, min_width : Length?, min_height : Length?, max_width : Length?, max_height : Length?, basis : Length?
-    getter direction : Direction, align : Align, justify : Justify
+    getter direction : Direction, align : Align, justify : Justify, overflow : Overflow
     getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, border : Float32, x : Float32, y : Float32
     getter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
     getter margin_left : Margin, margin_top : Margin, margin_right : Margin, margin_bottom : Margin
@@ -167,7 +174,7 @@ module Garnet::Layout
                    margin_left : Margin | Number | Symbol | Nil = nil, margin_top : Margin | Number | Symbol | Nil = nil,
                    margin_right : Margin | Number | Symbol | Nil = nil, margin_bottom : Margin | Number | Symbol | Nil = nil,
                    border : Number = 0, x : Number = 0, y : Number = 0, @wrap : Bool = false, @absolute : Bool = false,
-                   @display : Bool = true)
+                   @display : Bool = true, @overflow : Overflow = Overflow::Visible)
       @width, @height = Style.length(width), Style.length(height)
       @min_width, @min_height = Style.length(min_width), Style.length(min_height)
       @max_width, @max_height = Style.length(max_width), Style.length(max_height)
@@ -249,6 +256,12 @@ module Garnet::Layout
       result
     end
 
+    def with_overflow(overflow : Overflow) : self
+      result = self
+      result.overflow = overflow
+      result
+    end
+
     def with_grow(grow : Number) : self
       grow = grow.to_f32
       raise ArgumentError.new("Invalid flex grow") unless grow.finite? && grow >= 0
@@ -304,6 +317,7 @@ module Garnet::Layout
     protected setter absolute : Bool, display : Bool, x : Float32, y : Float32, direction : Direction, grow : Float32, height : Length?
     protected setter padding : Float32, gap : Float32, width : Length?, min_width : Length?, min_height : Length?
     protected setter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
+    protected setter overflow : Overflow
 
     protected def apply(node : GarnetYoga::Node)
       apply_length(node, @width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_width(n, v) },
@@ -327,6 +341,7 @@ module Garnet::Layout
       GarnetYoga.set_align_items(node, align.value)
       GarnetYoga.set_justify_content(node, justify.yoga)
       GarnetYoga.set_flex_wrap(node, wrap? ? 1 : 0)
+      GarnetYoga.set_overflow(node, overflow.value)
       GarnetYoga.set_position_type(node, absolute? ? 2 : 1)
       GarnetYoga.set_display(node, display? ? 0 : 1)
       GarnetYoga.grow(node, grow)
