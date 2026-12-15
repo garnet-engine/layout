@@ -1,4 +1,6 @@
-{% if flag?(:win32) %}
+{% if flag?(:wasm32) %}
+  # Linked by `garnet/web/build-game` from the Emscripten-compiled `libgarnet-yoga.a`.
+{% elsif flag?(:win32) %}
   @[Link(ldflags: "\"#{__DIR__}\\..\\..\\native\\garnet-yoga.lib\"")]
 {% elsif flag?(:darwin) %}
   @[Link(ldflags: "#{__DIR__}/../../native/libgarnet-yoga.a")]
@@ -28,7 +30,8 @@ lib GarnetYoga
   fun insert = YGNodeInsertChild(node : Node, child : Node, index : UInt32)
   fun context = YGNodeGetContext(node : Node) : Void*
   fun set_context = YGNodeSetContext(node : Node, value : Void*)
-  fun measure = YGNodeSetMeasureFunc(node : Node, callback : Node, Float32, Int32, Float32, Int32 -> Size)
+  fun set_measure_handler = garnet_yoga_set_measure_handler(callback : Node, Float32, Int32, Float32, Int32, Float32*, Float32* -> Void)
+  fun set_measured = garnet_yoga_set_measured(node : Node, enabled : Int32)
   fun calculate = YGNodeCalculateLayout(node : Node, width : Float32, height : Float32, direction : Int32)
   {% for field in %w(Left Top Width Height) %}
     fun get_{{field.downcase.id}} = {{("YGNodeLayoutGet" + field).id}}(node : Node) : Float32
