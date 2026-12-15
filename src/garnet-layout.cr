@@ -427,6 +427,27 @@ module Garnet::Layout
     def initialize(@callback)
       @box = Box.box(self)
     end
+
+    @@installed = false
+
+    def self.ensure_handler : Nil
+      return if @@installed
+      @@installed = true
+      GarnetYoga.set_measure_handler(->(handle : GarnetYoga::Node, w : Float32, wm : Int32, h : Float32, hm : Int32, out_w : Float32*, out_h : Float32*) {
+        measurement = Box(Measurement).unbox(GarnetYoga.context(handle))
+        begin
+          result = measurement.callback.call(Constraints.new(wm == 0 ? nil : w, hm == 0 ? nil : h, wm == 1, hm == 1))
+          raise ArgumentError.new("Invalid measurement") unless {result.width, result.height}.all? { |v| v.finite? && v >= 0 }
+          out_w.value = result.width
+          out_h.value = result.height
+        rescue ex
+          measurement.error = ex
+          out_w.value = 0_f32
+          out_h.value = 0_f32
+        end
+        nil
+      })
+    end
   end
 
   # A positive pixel scale aligns layout positions and sizes to the output grid.
@@ -449,23 +470,11 @@ module Garnet::Layout
         nodes[node] = native
         node.style.apply(native)
         if callback = node.measure
+          Measurement.ensure_handler
           context = Measurement.new(callback)
           measurements << context
           GarnetYoga.set_context(native, context.box)
-          GarnetYoga.measure(native, ->(handle : GarnetYoga::Node, w : Float32, wm : Int32, h : Float32, hm : Int32) {
-            measurement = Box(Measurement).unbox(GarnetYoga.context(handle))
-            output = GarnetYoga::Size.new
-            begin
-              result = measurement.callback.call(Constraints.new(wm == 0 ? nil : w, hm == 0 ? nil : h, wm == 1, hm == 1))
-              raise ArgumentError.new("Invalid measurement") unless {result.width, result.height}.all? { |v| v.finite? && v >= 0 }
-              output.width = result.width
-              output.height = result.height
-            rescue ex
-              measurement.error = ex
-              output.width = output.height = 0_f32
-            end
-            output
-          })
+          GarnetYoga.set_measured(native, 1)
         end
         node.children.each_with_index { |child, index| GarnetYoga.insert(native, build.call(child, depth + 1), index.to_u32) }
         native

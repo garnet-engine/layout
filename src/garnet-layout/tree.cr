@@ -277,7 +277,7 @@ module Garnet::Layout
     private def sync_measure(entry : Entry(K), measure : Proc(Constraints, Size)?, measure_key : UInt64?) : Bool
       if measure.nil?
         return false unless entry.has_measure?
-        GarnetYoga.measure(entry.handle, Proc(GarnetYoga::Node, Float32, Int32, Float32, Int32, GarnetYoga::Size).new(Pointer(Void).null, Pointer(Void).null))
+        GarnetYoga.set_measured(entry.handle, 0)
         GarnetYoga.set_context(entry.handle, Pointer(Void).null)
         entry.measurement = nil
         entry.measure_key = nil
@@ -287,24 +287,12 @@ module Garnet::Layout
       if entry.has_measure? && measure_key && entry.measure_key == measure_key
         return false
       end
+      Measurement.ensure_handler
       context = Measurement.new(measure)
       entry.measurement = context
       entry.measure_key = measure_key
       GarnetYoga.set_context(entry.handle, context.box)
-      GarnetYoga.measure(entry.handle, ->(handle : GarnetYoga::Node, w : Float32, wm : Int32, h : Float32, hm : Int32) {
-        measurement = Box(Measurement).unbox(GarnetYoga.context(handle))
-        output = GarnetYoga::Size.new
-        begin
-          result = measurement.callback.call(Constraints.new(wm == 0 ? nil : w, hm == 0 ? nil : h, wm == 1, hm == 1))
-          raise ArgumentError.new("Invalid measurement") unless {result.width, result.height}.all? { |v| v.finite? && v >= 0 }
-          output.width = result.width
-          output.height = result.height
-        rescue ex
-          measurement.error = ex
-          output.width = output.height = 0_f32
-        end
-        output
-      })
+      GarnetYoga.set_measured(entry.handle, 1)
       GarnetYoga.mark_dirty(entry.handle) if entry.has_measure?
       entry.has_measure = true
       true

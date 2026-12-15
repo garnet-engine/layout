@@ -19,14 +19,14 @@ end
   OUTPUT = NATIVE / "garnet-yoga.lib"
 
   def sources : Array(String)
-    Dir.cd(NATIVE) { Dir.glob("vendor/yoga/**/*.cpp").sort! }
+    Dir.cd(NATIVE) { (Dir.glob("vendor/yoga/**/*.cpp") + ["bridge.cpp"]).sort! }
   end
 
   def up_to_date? : Bool
     return false unless File.exists?(OUTPUT)
     built = File.info(OUTPUT).modification_time
     Dir.cd(NATIVE) do
-      Dir.glob("vendor/yoga/**/*.{cpp,h}").all? { |file| File.info(file).modification_time <= built }
+      (Dir.glob("vendor/yoga/**/*.{cpp,h}") + ["bridge.cpp"]).all? { |file| File.info(file).modification_time <= built }
     end
   end
 
