@@ -21,6 +21,12 @@ puts boxes[right] # parent-relative x/y and border-box width/height
 `Style` takes any number for spacing, flex factors and positions, and a
 number of points or a `Length` for sizes.
 
+Set `overflow: :scroll` on a flex container to measure its children without
+the viewport's main-axis limit. For example, a column still wraps text at
+the available width, and a child with `shrink: 0` can grow taller than the
+viewport. `with_overflow` returns a modified copy. The default is
+`:visible`. The UI layer handles clipping and scroll offsets.
+
 `Layout::Rect` and `Layout::Size` stay Y-down immutable records (unlike
 `Garnet::Math::Rect`, whose `top`/`bottom` are Y-up). `Rect#position`,
 `#extent`, `#center` and `#contains?` use `Garnet::Math::Vec2`; `#to_math`

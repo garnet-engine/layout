@@ -38,6 +38,22 @@ it "measures leaf content under flex constraints and propagates callback errors 
   Flex.calculate(root, 60_f32, 60_f32)[leaf].height.should eq(24)
 end
 
+it "measures a scrolling column at the available width without capping text at the viewport height" do
+  text = Flex::Node.new(Flex::Style.new(shrink: 0), measure: ->(c : Flex::Constraints) {
+    Flex::Size.new(c.width || 200_f32, {c.height || 180_f32, 180_f32}.min)
+  })
+  card = Flex::Node.new(Flex::Style.new(padding: 4, shrink: 0), [text])
+  next_item = Flex::Node.new(Flex::Style.new(height: 20, shrink: 0))
+  style = Flex::Style.new(gap: 6, overflow: :scroll)
+  root = Flex::Node.new(style, [card, next_item])
+  boxes = Flex.calculate(root, 120_f32, 60_f32)
+  boxes[root].height.should eq(60)
+  boxes[text].width.should eq(112)
+  boxes[text].height.should eq(180)
+  boxes[card].height.should eq(188)
+  boxes[next_item].y.should eq(194)
+end
+
 it "rejects shared children and invalid style dimensions" do
   child = Flex::Node.new
   expect_raises(ArgumentError, "multiple parents") { Flex.calculate(Flex::Node.new(children: [child, child]), 50_f32, 50_f32) }

@@ -2,6 +2,22 @@ require "spec"
 require "../src/garnet-layout"
 
 describe Garnet::Layout::Tree do
+  it "resets the main-axis constraint when a retained container stops scrolling" do
+    tree = Garnet::Layout::Tree(String).new
+    style = Garnet::Layout::Style.new
+    measure = ->(c : Garnet::Layout::Constraints) {
+      Garnet::Layout::Size.new(20_f32, {c.height || 120_f32, 120_f32}.min)
+    }
+    [style, style.with_overflow(:scroll), style].map do |viewport|
+      tree.begin_sync
+      tree.sync("child", Garnet::Layout::Style.new(shrink: 0), [] of String, measure, 1_u64)
+      tree.sync("viewport", viewport, ["child"])
+      tree.calculate("viewport", 100_f32, 60_f32)["child"].height
+    end.should eq([60_f32, 120_f32, 60_f32])
+  ensure
+    tree.try &.close
+  end
+
   it "matches one-shot Layout.calculate and skips work on unchanged frames" do
     tree = Garnet::Layout::Tree(String).new
     begin
