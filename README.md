@@ -41,14 +41,38 @@ must be pure. Exceptions are caught inside the C callback and re-raised after
 Yoga returns. Callback contexts remain rooted through native execution,
 including collection triggered by a callback.
 
-The initial profile supports row/column and reversed directions, wrap, grow,
-shrink, basis, point/percentage dimensions and min/max constraints, item
-alignment, justification, uniform gap/margin/border, padding with optional per-side overrides, absolute x/y
-placement and display-none. Defaults are explicit: column, stretch, start,
-shrink 1, grow 0, relative placement and no spacing. Calculation is LTR, uses
-border boxes, disables pixel rounding and sets Yoga errata to none. This is not
-a complete CSS interface: per-edge spacing, auto margins, RTL layout, baselines,
-grid and all intrinsic sizing keywords remain outside this slice.
+Layout supports rows and columns, reversed directions, wrap, grow, shrink,
+basis, point and percentage dimensions, min/max constraints, item alignment,
+justification, gap, border, per-edge padding and margins, absolute placement
+and display-none. Defaults are column, stretch, start, shrink 1, grow 0,
+relative placement and no spacing. Calculations use border boxes with
+pixel rounding disabled by default and Yoga errata set to none.
+
+## Writing direction
+
+Pass `writing_direction: :rtl` to `Layout.calculate`, `Tree#calculate` or
+`Tree#calculate_view` to start rows on the right and align column children
+to the right at `:start`. The default is `:ltr`. Changing direction invalidates
+the retained boxes even when the tree and viewport stay the same.
+
+```crystal
+icon = L::Node.new(L::Style.new(width: 20, margin_end: 6))
+title = L::Node.new(L::Style.new(grow: 1))
+bar = L::Node.new(L::Style.new(direction: :row, padding_start: 12), [icon, title])
+boxes = L.calculate(bar, 320_f32, 48_f32, writing_direction: :rtl)
+puts boxes[icon].x # 288
+```
+
+Children inherit the writing direction. Set `Style.new(writing_direction: :ltr)`
+on a subtree such as a playback timeline to keep it left-to-right. Use
+`style.with_writing_direction(nil)` to restore inheritance. Flex
+`:row_reverse` reverses the row relative to the writing direction.
+
+`padding_start`, `padding_end`, `margin_start` and `margin_end` take
+precedence over the corresponding physical edges. Margins accept points,
+`Margin.percent` or `:auto`. Left and right edges and absolute x/y offsets
+stay physical. Child order in the document stays unchanged. Text shaping,
+language selection and icon mirroring belong to the caller.
 
 Run `crystal run native/build.cr` (or `make -C native -j6`) then `CRYSTAL_CACHE_DIR=/tmp/garnet-layout crystal spec`.
 The tree is limited to 10,000 nodes and depth 64; cycles and shared children

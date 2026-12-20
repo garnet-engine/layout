@@ -153,3 +153,42 @@ it "overrides individual padding edges while retaining the other insets" do
   expect_raises(ArgumentError) { style.with_spacing(padding_right: -1) }
   expect_raises(ArgumentError) { Flex::Style.new(padding_left: Float32::NAN) }
 end
+
+it "mirrors flex rows and column alignment while keeping absolute offsets physical" do
+  item = Flex::Node.new(Flex::Style.new(width: 24, height: 10))
+  badge = Flex::Node.new(Flex::Style.new(absolute: true, x: 3, y: 4, width: 8, height: 8))
+  row = Flex::Node.new(Flex::Style.new(direction: :row, width: 80), [item, badge])
+  root = Flex::Node.new(Flex::Style.new(align: :start), [row])
+
+  left = Flex.calculate(root, 200_f32, 60_f32)
+  right = Flex.calculate(root, 200_f32, 60_f32, writing_direction: :rtl)
+  left[row].x.should eq(0)
+  left[item].x.should eq(0)
+  right[row].x.should eq(120)
+  right[item].x.should eq(56)
+  right[badge].should eq(Flex::Rect.new(3, 4, 8, 8))
+end
+
+it "resolves logical edges before physical defaults and composes with row reverse" do
+  first = Flex::Node.new(Flex::Style.new(width: 20, margin_start: 3, margin_end: 5))
+  style = Flex::Style.new(direction: :row, padding_left: 1, padding_right: 2, padding_start: 10)
+  root = Flex::Node.new(style, [first])
+  Flex.calculate(root, 100_f32, 30_f32)[first].x.should eq(13)
+  Flex.calculate(root, 100_f32, 30_f32, writing_direction: :rtl)[first].x.should eq(67)
+  reversed = Flex::Node.new(style.with_direction(:row_reverse).with_spacing(padding_end: 7), [first])
+  Flex.calculate(reversed, 100_f32, 30_f32, writing_direction: :rtl)[first].x.should eq(12)
+  expect_raises(ArgumentError) { Flex::Style.new(padding_start: -1) }
+  expect_raises(ArgumentError) { style.with_spacing(padding_end: Float32::NAN) }
+end
+
+it "starts each wrapped line on the right and preserves physical padding" do
+  style = Flex::Style.new(width: 50, height: 12, margin_start: Flex::Margin.percent(10))
+  first = Flex::Node.new(style)
+  second = Flex::Node.new(style)
+  root = Flex::Node.new(Flex::Style.new(direction: :row, wrap: true, padding_left: 4, padding_right: 16), [first, second])
+  rtl = Flex.calculate(root, 120_f32, 24_f32, writing_direction: :rtl)
+  # 100 units of content width, 10 units of leading margin on each line.
+  rtl[first].should eq(Flex::Rect.new(44, 0, 50, 12))
+  rtl[second].should eq(Flex::Rect.new(44, 12, 50, 12))
+  Flex.calculate(root, 120_f32, 24_f32)[first].x.should eq(14)
+end

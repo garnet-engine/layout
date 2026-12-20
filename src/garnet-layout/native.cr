@@ -44,7 +44,7 @@ lib GarnetYoga
   fun set_height_auto = YGNodeStyleSetHeightAuto(node : Node)
   fun set_flex_basis_auto = YGNodeStyleSetFlexBasisAuto(node : Node)
   fun set_position_auto = YGNodeStyleSetPositionAuto(node : Node, edge : Int32)
-  {% for field in %w(FlexDirection AlignItems JustifyContent FlexWrap Overflow PositionType Display) %}
+  {% for field in %w(Direction FlexDirection AlignItems JustifyContent FlexWrap Overflow PositionType Display) %}
     fun set_{{field.underscore.id}} = {{("YGNodeStyleSet" + field).id}}(node : Node, value : Int32)
   {% end %}
   fun grow = YGNodeStyleSetFlexGrow(node : Node, value : Float32)
