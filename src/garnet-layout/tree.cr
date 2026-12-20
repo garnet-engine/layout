@@ -74,6 +74,7 @@ module Garnet::Layout
     @arena = NativeArena.new
     @entries = {} of K => Entry(K)
     @pixel_scale : Float32 = -1_f32
+    @writing_direction = WritingDirection::LTR
     @last_width : Float32 = -1_f32
     @last_height : Float32 = -1_f32
     @last_root : K? = nil
@@ -182,19 +183,19 @@ module Garnet::Layout
       dead.size
     end
 
-    # Re-computes layout for *root* if the tree, viewport, or *pixel_scale* changed
+    # Re-computes layout for *root* if the tree, viewport, writing direction or scale changed
     # since the previous pass, and returns the computed `Rect` per live node.
-    def calculate(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32) : Hash(K, Rect)
-      calculate_view(root, width, height, pixel_scale: pixel_scale).dup
+    def calculate(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32, writing_direction : WritingDirection = WritingDirection::LTR) : Hash(K, Rect)
+      calculate_view(root, width, height, pixel_scale: pixel_scale, writing_direction: writing_direction).dup
     end
 
     # Like `#calculate`, but returns the retained read-only box table without
     # copying. Callers must not mutate the returned hash.
-    def calculate_view(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32) : Hash(K, Rect)
+    def calculate_view(root : K, width : Float32, height : Float32, *, pixel_scale : Float32 = 0_f32, writing_direction : WritingDirection = WritingDirection::LTR) : Hash(K, Rect)
       raise "Layout::Tree is closed" if @arena.closed?
       validate_viewport(width, height, pixel_scale)
       root_entry = @entries[root]? || raise KeyError.new("Unknown layout root #{root}")
-      update_viewport(root, width, height, pixel_scale)
+      update_viewport(root, width, height, pixel_scale, writing_direction)
       boxes = @cached_boxes
       if @dirty || boxes.nil?
         recompute(root_entry, width, height) if @dirty
@@ -210,13 +211,14 @@ module Garnet::Layout
       raise ArgumentError.new("Invalid layout pixel scale") unless pixel_scale.finite? && pixel_scale >= 0
     end
 
-    private def update_viewport(root : K, width : Float32, height : Float32, pixel_scale : Float32) : Nil
+    private def update_viewport(root : K, width : Float32, height : Float32, pixel_scale : Float32, writing_direction : WritingDirection) : Nil
       if @pixel_scale != pixel_scale
         GarnetYoga.config_round(@arena.config, pixel_scale)
         @pixel_scale = pixel_scale
         @dirty = true
       end
-      if @last_width != width || @last_height != height || @last_root != root
+      if @last_width != width || @last_height != height || @last_root != root || @writing_direction != writing_direction
+        @writing_direction = writing_direction
         @last_width = width
         @last_height = height
         @last_root = root
@@ -226,7 +228,7 @@ module Garnet::Layout
 
     private def recompute(root_entry : Entry(K), width : Float32, height : Float32) : Nil
       @entries.each_value { |entry| entry.measurement.try(&.error=(nil)) }
-      GarnetYoga.calculate(root_entry.handle, width, height, 1)
+      GarnetYoga.calculate(root_entry.handle, width, height, @writing_direction.value)
       @layout_runs += 1
       @dirty = false
       @entries.each_value do |entry|

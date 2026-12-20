@@ -5,6 +5,12 @@ require "./garnet-layout/native"
 require "./garnet-layout/tree"
 
 module Garnet::Layout
+  # Matches YGDirection. A nil style override inherits from the parent.
+  enum WritingDirection
+    LTR = 1
+    RTL = 2
+  end
+
   enum Direction
     Column
     ColumnReverse
@@ -150,6 +156,9 @@ module Garnet::Layout
     getter direction : Direction, align : Align, justify : Justify, overflow : Overflow
     getter grow : Float32, shrink : Float32, gap : Float32, padding : Float32, border : Float32, x : Float32, y : Float32
     getter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
+    getter writing_direction : WritingDirection?
+    getter padding_start : Float32?, padding_end : Float32?
+    getter margin_start : Margin?, margin_end : Margin?
     getter margin_left : Margin, margin_top : Margin, margin_right : Margin, margin_bottom : Margin
     getter? wrap : Bool, absolute : Bool, display : Bool
 
@@ -174,7 +183,11 @@ module Garnet::Layout
                    margin_left : Margin | Number | Symbol | Nil = nil, margin_top : Margin | Number | Symbol | Nil = nil,
                    margin_right : Margin | Number | Symbol | Nil = nil, margin_bottom : Margin | Number | Symbol | Nil = nil,
                    border : Number = 0, x : Number = 0, y : Number = 0, @wrap : Bool = false, @absolute : Bool = false,
-                   @display : Bool = true, @overflow : Overflow = Overflow::Visible)
+                   @display : Bool = true, @overflow : Overflow = Overflow::Visible,
+                   @writing_direction : WritingDirection? = nil,
+                   padding_start : Number? = nil, padding_end : Number? = nil,
+                   margin_start : Margin | Number | Symbol | Nil = nil,
+                   margin_end : Margin | Number | Symbol | Nil = nil)
       @width, @height = Style.length(width), Style.length(height)
       @min_width, @min_height = Style.length(min_width), Style.length(min_height)
       @max_width, @max_height = Style.length(max_width), Style.length(max_height)
@@ -185,6 +198,10 @@ module Garnet::Layout
       @padding_top = padding_top.try(&.to_f32)
       @padding_right = padding_right.try(&.to_f32)
       @padding_bottom = padding_bottom.try(&.to_f32)
+      @padding_start = padding_start.try(&.to_f32)
+      @padding_end = padding_end.try(&.to_f32)
+      @margin_start = margin_start.try { |value| Style.parse_margin(value) }
+      @margin_end = margin_end.try { |value| Style.parse_margin(value) }
       base_margin = Style.parse_margin(margin)
       mx = margin_x ? Style.parse_margin(margin_x) : base_margin
       my = margin_y ? Style.parse_margin(margin_y) : base_margin
@@ -194,7 +211,7 @@ module Garnet::Layout
       @margin_bottom = margin_bottom ? Style.parse_margin(margin_bottom) : my
       @x, @y = x.to_f32, y.to_f32
       raise ArgumentError.new("Invalid layout spacing/flex") unless {@grow, @shrink, @gap, @padding, @border}.all? { |v| v.finite? && v >= 0 } &&
-                                                                    {@padding_left, @padding_top, @padding_right, @padding_bottom}.all? { |v| v.nil? || (v.finite? && v >= 0) } &&
+                                                                    {@padding_left, @padding_top, @padding_right, @padding_bottom, @padding_start, @padding_end}.all? { |v| v.nil? || (v.finite? && v >= 0) } &&
                                                                     @x.finite? && @y.finite?
       raise ArgumentError.new("Auto item alignment unsupported") if align.auto?
     end
@@ -256,6 +273,12 @@ module Garnet::Layout
       result
     end
 
+    def with_writing_direction(value : WritingDirection?) : self
+      result = self
+      result.writing_direction = value
+      result
+    end
+
     def with_overflow(overflow : Overflow) : self
       result = self
       result.overflow = overflow
@@ -276,6 +299,7 @@ module Garnet::Layout
     def with_spacing(*, padding : Number? = nil,
                      padding_left : Number? = nil, padding_top : Number? = nil,
                      padding_right : Number? = nil, padding_bottom : Number? = nil,
+                     padding_start : Number? = nil, padding_end : Number? = nil,
                      gap : Number? = nil,
                      width : Length | Number | Nil = nil, height : Length | Number | Nil = nil) : self
       result = self
@@ -299,6 +323,14 @@ module Garnet::Layout
         raise ArgumentError.new("Invalid layout padding") unless padding_bottom.to_f32.finite? && padding_bottom >= 0
         result.padding_bottom = padding_bottom.to_f32
       end
+      if padding_start
+        raise ArgumentError.new("Invalid layout padding") unless padding_start.to_f32.finite? && padding_start >= 0
+        result.padding_start = padding_start.to_f32
+      end
+      if padding_end
+        raise ArgumentError.new("Invalid layout padding") unless padding_end.to_f32.finite? && padding_end >= 0
+        result.padding_end = padding_end.to_f32
+      end
       if gap
         raise ArgumentError.new("Invalid layout gap") unless gap.to_f32.finite? && gap >= 0
         result.gap = gap.to_f32
@@ -318,6 +350,7 @@ module Garnet::Layout
     protected setter padding : Float32, gap : Float32, width : Length?, min_width : Length?, min_height : Length?
     protected setter padding_left : Float32?, padding_top : Float32?, padding_right : Float32?, padding_bottom : Float32?
     protected setter overflow : Overflow
+    protected setter padding_start : Float32?, padding_end : Float32?, writing_direction : WritingDirection?
 
     protected def apply(node : GarnetYoga::Node)
       apply_length(node, @width, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_width(n, v) },
@@ -337,6 +370,7 @@ module Garnet::Layout
         ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_width_percent(n, v) })
       apply_opt_length(node, @max_height, ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_height(n, v) },
         ->(n : GarnetYoga::Node, v : Float32) { GarnetYoga.set_max_height_percent(n, v) })
+      GarnetYoga.set_direction(node, @writing_direction.try(&.value) || 0)
       GarnetYoga.set_flex_direction(node, direction.value)
       GarnetYoga.set_align_items(node, align.value)
       GarnetYoga.set_justify_content(node, justify.yoga)
@@ -355,6 +389,12 @@ module Garnet::Layout
       apply_margin(node, 1, @margin_top)
       apply_margin(node, 2, @margin_right)
       apply_margin(node, 3, @margin_bottom)
+      # Reset omitted logical edges on retained nodes so physical edges
+      # take effect again when an override is removed.
+      GarnetYoga.padding(node, 4, @padding_start || Float32::NAN)
+      GarnetYoga.padding(node, 5, @padding_end || Float32::NAN)
+      apply_margin(node, 4, @margin_start)
+      apply_margin(node, 5, @margin_end)
       GarnetYoga.border(node, 8, border)
       if absolute?
         GarnetYoga.position(node, 0, x)
@@ -386,7 +426,8 @@ module Garnet::Layout
       end
     end
 
-    private def apply_margin(node : GarnetYoga::Node, edge : Int32, margin : Margin) : Nil
+    private def apply_margin(node : GarnetYoga::Node, edge : Int32, margin : Margin?) : Nil
+      return GarnetYoga.margin(node, edge, Float32::NAN) unless margin
       case margin.unit
       in .points?  then GarnetYoga.margin(node, edge, margin.value)
       in .percent? then GarnetYoga.margin_percent(node, edge, margin.value)
@@ -452,7 +493,7 @@ module Garnet::Layout
 
   # A positive pixel scale aligns layout positions and sizes to the output grid.
   # Zero preserves fractional geometry.
-  def self.calculate(root : Node, width : Float32, height : Float32, *, pixel_scale = 0_f32) : Result
+  def self.calculate(root : Node, width : Float32, height : Float32, *, pixel_scale = 0_f32, writing_direction : WritingDirection = WritingDirection::LTR) : Result
     raise ArgumentError.new("Invalid layout viewport") unless {width, height}.all? { |v| v.finite? && v >= 0 }
     raise ArgumentError.new("Invalid layout pixel scale") unless pixel_scale.finite? && pixel_scale >= 0
     nodes = {} of Node => GarnetYoga::Node
@@ -480,7 +521,7 @@ module Garnet::Layout
         native
       end
       native = build.call(root, 0)
-      GarnetYoga.calculate(native, width, height, 1)
+      GarnetYoga.calculate(native, width, height, writing_direction.value)
       measurements.each do |context|
         if error = context.error
           raise error

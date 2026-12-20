@@ -166,3 +166,44 @@ describe Garnet::Layout::Tree do
     end
   end
 end
+
+describe Garnet::Layout::Tree do
+  it "invalidates on a change of writing direction and reuses the next identical view" do
+    tree = Garnet::Layout::Tree(String).new
+    tree.begin_sync
+    tree.sync("a", Garnet::Layout::Style.new(width: 20))
+    tree.sync("b", Garnet::Layout::Style.new(width: 30))
+    tree.sync("row", Garnet::Layout::Style.new(direction: :row, gap: 4), ["a", "b"])
+    original = tree.calculate("row", 100_f32, 40_f32)
+    rtl = tree.calculate_view("row", 100_f32, 40_f32, writing_direction: :rtl)
+    rtl["a"].x.should eq(80)
+    rtl["b"].x.should eq(46)
+    original["a"].x.should eq(0)
+    tree.calculate_view("row", 100_f32, 40_f32, writing_direction: :rtl).should be(rtl)
+    tree.last_stats.layout_runs.should eq(2)
+    tree.calculate("row", 100_f32, 40_f32, writing_direction: :ltr).should eq(original)
+    tree.last_stats.layout_runs.should eq(3)
+  ensure
+    tree.try &.close
+  end
+
+  it "clears nested overrides and logical spacing when a style resumes inheriting" do
+    tree = Garnet::Layout::Tree(String).new
+    row = Garnet::Layout::Style.new(direction: :row)
+    child = Garnet::Layout::Style.new(width: 20)
+    layout = ->(style : Garnet::Layout::Style, leaf : Garnet::Layout::Style) {
+      tree.begin_sync
+      tree.sync("leaf", leaf)
+      tree.sync("inner", style, ["leaf"])
+      tree.sync("outer", Garnet::Layout::Style.new(writing_direction: :rtl), ["inner"])
+      tree.calculate("outer", 100_f32, 30_f32)["leaf"].x
+    }
+    layout.call(row.with_writing_direction(:ltr).with_spacing(padding_start: 8),
+      Garnet::Layout::Style.new(width: 20, margin_start: 4)).should eq(12)
+    layout.call(row, child).should eq(80)
+    layout.call(row, Garnet::Layout::Style.new(width: 20, margin_start: :auto)).should eq(0)
+    layout.call(row, child).should eq(80)
+  ensure
+    tree.try &.close
+  end
+end
