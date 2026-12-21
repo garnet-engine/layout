@@ -160,7 +160,7 @@ module Garnet::Layout
     getter padding_start : Float32?, padding_end : Float32?
     getter margin_start : Margin?, margin_end : Margin?
     getter margin_left : Margin, margin_top : Margin, margin_right : Margin, margin_bottom : Margin
-    getter? wrap : Bool, absolute : Bool, display : Bool
+    getter? wrap : Bool, absolute : Bool, display : Bool, pin_right : Bool, pin_bottom : Bool
 
     def margin : Margin
       @margin_left
@@ -187,7 +187,8 @@ module Garnet::Layout
                    @writing_direction : WritingDirection? = nil,
                    padding_start : Number? = nil, padding_end : Number? = nil,
                    margin_start : Margin | Number | Symbol | Nil = nil,
-                   margin_end : Margin | Number | Symbol | Nil = nil)
+                   margin_end : Margin | Number | Symbol | Nil = nil,
+                   @pin_right : Bool = false, @pin_bottom : Bool = false)
       @width, @height = Style.length(width), Style.length(height)
       @min_width, @min_height = Style.length(min_width), Style.length(min_height)
       @max_width, @max_height = Style.length(max_width), Style.length(max_height)
@@ -396,13 +397,15 @@ module Garnet::Layout
       apply_margin(node, 4, @margin_start)
       apply_margin(node, 5, @margin_end)
       GarnetYoga.border(node, 8, border)
-      if absolute?
-        GarnetYoga.position(node, 0, x)
-        GarnetYoga.position(node, 1, y)
-      else
-        GarnetYoga.set_position_auto(node, 0)
-        GarnetYoga.set_position_auto(node, 1)
-      end
+      # Retained nodes must forget a previously pinned edge on each axis.
+      apply_axis(node, 0, 2, x, pin_right?)
+      apply_axis(node, 1, 3, y, pin_bottom?)
+    end
+
+    private def apply_axis(node, first, last, offset, reverse)
+      near, far = reverse ? {last, first} : {first, last}
+      GarnetYoga.set_position_auto(node, far)
+      absolute? ? GarnetYoga.position(node, near, offset) : GarnetYoga.set_position_auto(node, near)
     end
 
     private def apply_length(node : GarnetYoga::Node, value : Length?,

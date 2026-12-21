@@ -74,6 +74,12 @@ precedence over the corresponding physical edges. Margins accept points,
 stay physical. Child order in the document stays unchanged. Text shaping,
 language selection and icon mirroring belong to the caller.
 
+For a HUD, use `Style.new(absolute: true, pin_right: true, pin_bottom: true,
+x: 12, y: 8, width: 32, height: 24)` to keep a badge 12 points from the
+right edge and 8 from the bottom. Positive offsets run inward from the
+chosen edges. Each pin is independent and defaults to the left or top.
+Pins have no effect in normal flow.
+
 Run `crystal run native/build.cr` (or `make -C native -j6`) then `CRYSTAL_CACHE_DIR=/tmp/garnet-layout crystal spec`.
 The tree is limited to 10,000 nodes and depth 64; cycles and shared children
 raise. Native validation has been performed on macOS arm64; other platforms
