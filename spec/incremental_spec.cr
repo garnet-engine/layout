@@ -2,6 +2,29 @@ require "spec"
 require "../src/garnet-layout"
 
 describe Garnet::Layout::Tree do
+  it "switches physical edge pins on retained nodes and clears them on return to flow" do
+    tree = Garnet::Layout::Tree(String).new
+    pinned = Garnet::Layout::Style.new(width: 32, height: 24, absolute: true, x: 12, y: 8,
+      pin_right: true, pin_bottom: true)
+    layout = ->(style : Garnet::Layout::Style, width : Float32, rtl : Bool) {
+      tree.begin_sync
+      tree.sync("badge", style)
+      tree.sync("hud", Garnet::Layout::Style.new, ["badge"])
+      box = tree.calculate("hud", width, 180_f32, writing_direction: rtl ? Garnet::Layout::WritingDirection::RTL : Garnet::Layout::WritingDirection::LTR)["badge"]
+      {box.x, box.y}
+    }
+    layout.call(pinned, 320_f32, false).should eq({276, 148})
+    layout.call(pinned, 480_f32, true).should eq({436, 148})
+    layout.call(pinned.with_position(y: 16), 480_f32, false).should eq({436, 140})
+    left = Garnet::Layout::Style.new(width: 32, height: 24, absolute: true, x: 3, y: 6, pin_bottom: true)
+    layout.call(left, 320_f32, true).should eq({3, 150})
+    top = Garnet::Layout::Style.new(width: 32, height: 24, absolute: true, x: 3, y: 6, pin_right: true)
+    layout.call(top, 320_f32, false).should eq({285, 6})
+    layout.call(Garnet::Layout::Style.new(width: 32, height: 24), 320_f32, false).should eq({0, 0})
+  ensure
+    tree.try &.close
+  end
+
   it "resets the main-axis constraint when a retained container stops scrolling" do
     tree = Garnet::Layout::Tree(String).new
     style = Garnet::Layout::Style.new
